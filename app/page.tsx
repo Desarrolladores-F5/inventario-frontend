@@ -3,8 +3,13 @@
 import { useEffect, useState } from "react";
 
 export default function Home() {
+
+  // =========================
+  // ESTADOS PRINCIPALES
+  // =========================
   const [productos, setProductos] = useState<any[]>([]);
   const [ventas, setVentas] = useState<any[]>([]);
+  const [movimientos, setMovimientos] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [editingProducto, setEditingProducto] = useState<any | null>(null);
@@ -21,7 +26,7 @@ export default function Home() {
   });
 
   // =========================
-  // INDICADORES
+  // INDICADORES (DASHBOARD)
   // =========================
   const productosActivos = productos.filter((p) => p.activo !== false);
 
@@ -78,9 +83,37 @@ export default function Home() {
   };
 
   // =========================
-  // VENDER
+  // FETCH MOVIMIENTOS
   // =========================
-  const vender = async (id: number) => {
+  const fetchMovimientos = async () => {
+    try {
+      const res = await fetch("http://192.168.1.49:3000/movimientos-stock");
+      const data = await res.json();
+
+      if (!data.success) throw new Error(data.message);
+
+      setMovimientos(data.data);
+    } catch (error: any) {
+      setNotification({
+        type: "error",
+        message: "Error al cargar movimientos"
+      });
+    }
+  };
+
+  // =========================
+  // VENDER PRODUCTO
+  // =========================
+  const vender = async (id: number, stock: number) => {
+
+    if (stock <= 0) {
+      setNotification({
+        type: "error",
+        message: "Producto sin stock"
+      });
+      return;
+    }
+
     const confirmar = confirm("¿Confirmar venta?");
     if (!confirmar) return;
 
@@ -102,8 +135,11 @@ export default function Home() {
         message: "Venta registrada"
       });
 
+      // 🔁 REFRESH GLOBAL
       await fetchProductos();
       await fetchVentas();
+      await fetchMovimientos();
+
     } catch (error: any) {
       setNotification({
         type: "error",
@@ -115,7 +151,7 @@ export default function Home() {
   };
 
   // =========================
-  // CREAR / EDITAR
+  // CREAR / EDITAR PRODUCTO
   // =========================
   const crearProducto = async (e: any) => {
     e.preventDefault();
@@ -153,7 +189,8 @@ export default function Home() {
       setForm({ nombre: "", precio: "", stock: "" });
       setEditingProducto(null);
 
-      fetchProductos();
+      await fetchProductos();
+
     } catch (error: any) {
       setNotification({
         type: "error",
@@ -163,7 +200,7 @@ export default function Home() {
   };
 
   // =========================
-  // EDITAR
+  // EDITAR PRODUCTO
   // =========================
   const handleEdit = (p: any) => {
     setEditingProducto(p);
@@ -176,7 +213,7 @@ export default function Home() {
   };
 
   // =========================
-  // CANCELAR
+  // CANCELAR EDICIÓN
   // =========================
   const cancelEdit = () => {
     setEditingProducto(null);
@@ -184,46 +221,44 @@ export default function Home() {
   };
 
   // =========================
-// SOFT DELETE (CORRECTO)
-// =========================
-const eliminarProducto = async (id: number) => {
-  const confirmar = confirm("¿Deseas desactivar este producto?");
-  if (!confirmar) return;
-
-  try {
-    const res = await fetch(
-      `http://192.168.1.49:3000/productos/${id}/desactivar`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" }
-      }
-    );
-
-    const data = await res.json();
-
-    if (!data.success) {
-      throw new Error(data.message);
-    }
-
-    setNotification({
-      type: "success",
-      message: "Producto desactivado correctamente"
-    });
-
-    fetchProductos();
-  } catch (error: any) {
-    setNotification({
-      type: "error",
-      message: error.message || "Error al eliminar producto"
-    });
-  }
-};
+  // SOFT DELETE
   // =========================
-  // EFFECTS
+  const eliminarProducto = async (id: number) => {
+    const confirmar = confirm("¿Deseas desactivar este producto?");
+    if (!confirmar) return;
+
+    try {
+      const res = await fetch(
+        `http://192.168.1.49:3000/productos/${id}/desactivar`,
+        { method: "PUT" }
+      );
+
+      const data = await res.json();
+
+      if (!data.success) throw new Error(data.message);
+
+      setNotification({
+        type: "success",
+        message: "Producto desactivado"
+      });
+
+      await fetchProductos();
+
+    } catch (error: any) {
+      setNotification({
+        type: "error",
+        message: error.message
+      });
+    }
+  };
+
+  // =========================
+  // EFECTOS INICIALES
   // =========================
   useEffect(() => {
     fetchProductos();
     fetchVentas();
+    fetchMovimientos();
   }, []);
 
   useEffect(() => {
@@ -243,7 +278,7 @@ const eliminarProducto = async (id: number) => {
         Sistema de Inventario
       </h1>
 
-      {/* DASHBOARD */}
+      {/* ========================= DASHBOARD ========================= */}
       <div className="grid md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded">Productos: {totalProductos}</div>
         <div className="bg-white p-4 rounded">Stock: {totalStock}</div>
@@ -251,7 +286,7 @@ const eliminarProducto = async (id: number) => {
         <div className="bg-white p-4 rounded">Ventas: {totalVentas}</div>
       </div>
 
-      {/* NOTIFICACIÓN */}
+      {/* ========================= NOTIFICACIONES ========================= */}
       {notification && (
         <div className={`mb-4 p-3 rounded text-white ${
           notification.type === "success"
@@ -262,60 +297,36 @@ const eliminarProducto = async (id: number) => {
         </div>
       )}
 
-      {/* FORM */}
+      {/* ========================= FORMULARIO ========================= */}
       <form
         onSubmit={crearProducto}
         className="bg-white p-4 rounded mb-6 grid md:grid-cols-4 gap-4"
       >
-        <input
-          placeholder="Nombre"
-          value={form.nombre}
-          onChange={(e) =>
-            setForm({ ...form, nombre: e.target.value })
-          }
-          className="border p-2"
-        />
+        <input placeholder="Nombre" value={form.nombre}
+          onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+          className="border p-2" />
 
-        <input
-          placeholder="Precio"
-          type="number"
-          value={form.precio}
-          onChange={(e) =>
-            setForm({ ...form, precio: e.target.value })
-          }
-          className="border p-2"
-        />
+        <input type="number" placeholder="Precio" value={form.precio}
+          onChange={(e) => setForm({ ...form, precio: e.target.value })}
+          className="border p-2" />
 
-        <input
-          placeholder="Stock"
-          type="number"
-          value={form.stock}
-          onChange={(e) =>
-            setForm({ ...form, stock: e.target.value })
-          }
-          className="border p-2"
-        />
+        <input type="number" placeholder="Stock" value={form.stock}
+          onChange={(e) => setForm({ ...form, stock: e.target.value })}
+          className="border p-2" />
 
-        {/* ✅ FIX CRÍTICO AQUÍ */}
-        <button
-          type="submit"
-          className="bg-green-600 text-white px-4 rounded"
-        >
+        <button type="submit" className="bg-green-600 text-white px-4 rounded">
           {editingProducto ? "Actualizar" : "Crear"}
         </button>
 
         {editingProducto && (
-          <button
-            type="button"
-            onClick={cancelEdit}
-            className="bg-gray-500 text-white px-4 rounded"
-          >
+          <button type="button" onClick={cancelEdit}
+            className="bg-gray-500 text-white px-4 rounded">
             Cancelar
           </button>
         )}
       </form>
 
-      {/* PRODUCTOS */}
+      {/* ========================= PRODUCTOS ========================= */}
       <div className="grid md:grid-cols-3 gap-6">
         {productosActivos.map((p: any) => (
           <div key={p.id} className="bg-white p-4 rounded shadow">
@@ -325,31 +336,64 @@ const eliminarProducto = async (id: number) => {
             <p>Stock: {p.stock}</p>
 
             <button
-              type="button"
-              onClick={() => vender(p.id)}
-              className="bg-blue-600 text-white w-full mt-2"
+              disabled={p.stock <= 0}
+              onClick={() => vender(p.id, p.stock)}
+              className={`w-full mt-2 text-white ${
+                p.stock <= 0 ? "bg-gray-400" : "bg-blue-600"
+              }`}
             >
               Vender
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleEdit(p)}
-              className="bg-yellow-500 text-white w-full mt-2"
-            >
+            <button onClick={() => handleEdit(p)}
+              className="bg-yellow-500 text-white w-full mt-2">
               Editar
             </button>
 
-            <button
-              type="button"
-              onClick={() => eliminarProducto(p.id)}
-              className="bg-red-600 text-white w-full mt-2"
-            >
+            <button onClick={() => eliminarProducto(p.id)}
+              className="bg-red-600 text-white w-full mt-2">
               Eliminar
             </button>
+
           </div>
         ))}
       </div>
+
+      {/* ========================= MOVIMIENTOS ========================= */}
+      <h2 className="text-xl font-bold mt-10 mb-3">
+        Movimientos de Stock
+      </h2>
+
+      <table className="w-full bg-white rounded shadow">
+        <thead>
+          <tr className="bg-gray-200">
+            <th className="p-2">Producto</th>
+            <th className="p-2">Tipo</th>
+            <th className="p-2">Cantidad</th>
+            <th className="p-2">Fecha</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {movimientos.map((m: any) => (
+            <tr key={m.id} className="text-center border-t">
+              <td className="p-2">{m.producto}</td>
+
+              <td className={`p-2 font-bold ${
+                m.tipo === "SALIDA"
+                  ? "text-red-500"
+                  : "text-green-500"
+              }`}>
+                {m.tipo}
+              </td>
+
+              <td className="p-2">{m.cantidad}</td>
+              <td className="p-2">{m.fecha}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
     </div>
   );
 }
